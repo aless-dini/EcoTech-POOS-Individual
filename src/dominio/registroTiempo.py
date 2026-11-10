@@ -21,9 +21,13 @@ class RegistroTiempo:
             horas = float(str(horas).strip().replace(",", "."))
         except ValueError:
             raise ValueError("Debe ingresar un número (por ejemplo 8 o 7,5).") from None
-        if not math.isfinite(horas) or not 0 < horas <= cls.MAX_HORAS:
+        if not math.isfinite(horas):
             raise ValueError(f"Las horas deben ser mayores que 0 y como máximo {cls.MAX_HORAS}.")
-        return round(horas, 2)
+        # Se redondea antes de comprobar: 0,004 quedaría en 0 y ya no sería válido al releerlo.
+        horas = round(horas, 2)
+        if not 0 < horas <= cls.MAX_HORAS:
+            raise ValueError(f"Las horas deben ser mayores que 0 y como máximo {cls.MAX_HORAS}.")
+        return horas
 
     @property
     def id_empleado(self):

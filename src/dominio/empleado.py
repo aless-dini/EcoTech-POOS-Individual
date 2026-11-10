@@ -32,6 +32,9 @@ class Empleado:
         texto = str(telefono).strip()
         if not (texto.isdecimal() and texto.isascii() and cls.MIN_TELEFONO <= len(texto) <= cls.MAX_TELEFONO):
             raise ValueError(f"El teléfono debe tener solo números, entre {cls.MIN_TELEFONO} y {cls.MAX_TELEFONO} dígitos.")
+        # Se guarda como número: un 0 inicial se perdería y el teléfono quedaría con menos dígitos.
+        if texto.startswith("0"):
+            raise ValueError("El teléfono no puede empezar con 0.")
         return int(texto)
 
     @classmethod
