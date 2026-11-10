@@ -18,7 +18,7 @@ Todas están en `requirements.txt` y se instalan con un solo comando (ver Instal
 | `bcrypt` | Cifrado y verificación de contraseñas |
 | `PyMySQL` | Conexión a MySQL |
 | `python-dotenv` | Lectura de la configuración desde el archivo `.env` |
-| `requests` | Consultas HTTPS a APIs externas (`src/servicios/APIs.py`) |
+| `requests` | Consultas HTTPS a la API de la CMF (Comisión para el Mercado Financiero) para UF, UTM y dólar (`src/servicios/api_cmf.py`) |
 
 `certifi`, `charset-normalizer`, `idna` y `urllib3` vienen como dependencias de `requests`.
 
@@ -52,6 +52,8 @@ cp .env.example .env
 | `DB_USER` | Usuario MySQL | `root` |
 | `DB_PASSWORD` | Contraseña MySQL | |
 | `ADMIN_PASSWORD` | Contraseña de la cuenta `admin` que se crea al primer inicio (mínimo 8 caracteres). Si se deja vacía, `admin` se crea sin contraseña | |
+| `EMPLEADO_PASSWORD` | Contraseña de las cuentas de empleado que crea la semilla (`ana_torres`, `bruno_diaz`), mínimo 8 caracteres. Si se deja vacía, se crean sin contraseña | |
+| `CMF_API_KEY` | Clave personal de la API de la CMF (gratuita, se solicita en api.cmfchile.cl y llega por correo). Sin ella, la consulta de indicadores informa que falta y usa el respaldo de la BD | |
 
 Si no hay `.env`, el programa usa SQLite con el archivo `ecotech.db`, y sin `ADMIN_PASSWORD` la cuenta `admin` se crea sin contraseña: basta con presionar Enter al pedirla y luego cambiarla desde el menú de usuarios.
 
@@ -67,17 +69,44 @@ python src/main.py
 
 Al iniciar, el programa crea las tablas que falten y la cuenta `admin` si todavía no existe. Luego pide iniciar sesión. Si no logra conectarse a la base de datos, muestra un mensaje y se cierra sin errores. Los detalles técnicos de cualquier error quedan en `ecotech.log` (ignorado por git).
 
+### Datos de prueba (semilla)
+
+Desde la carpeta `src`:
+
+```bash
+cd src
+python -m persistencia.semilla_bd
+```
+
+Crea 5 departamentos con gerente, 20 empleados, 3 proyectos con empleados asignados, la cuenta `admin` (rol administrador) y dos cuentas de empleado: `ana_torres` (asignada a dos proyectos) y `bruno_diaz` (asignado a uno). Se puede repetir: lo que ya existe no se duplica y las cuentas existentes no se modifican (no se reinician contraseñas ni roles).
+
 **Si se cambia la estructura de las tablas**, hay que borrar la base y dejar que el programa la vuelva a crear (en SQLite, borrar `ecotech.db`), porque `CREATE TABLE IF NOT EXISTS` no modifica tablas que ya existen.
 
 ## Funcionalidades
 
-| Menú | Opciones |
-|---|---|
-| Empleados | Registrar, actualizar, eliminar, listar, listar por departamento, buscar por id y por nombre |
-| Departamentos | Crear, editar (nombre y gerente), eliminar, agregar y quitar empleados, listar empleados, ver cantidad |
-| Proyectos | Crear, editar, eliminar, listar, buscar por id, asignar y quitar empleados, listar empleados |
-| Registros de tiempo | Registrar horas, editar, eliminar, listar (todos, por empleado, por proyecto) con totales, exportar informe a `.txt` |
-| Usuarios | Registrar, iniciar sesión, cambiar contraseña, editar rol y empleado asociado, eliminar, listar |
+Hay dos roles. El menú muestra solo las opciones del rol, y además cada función vuelve a comprobar el permiso antes de usar la base de datos.
+
+| Menú | Administrador (`admin`) | Empleado (`empleado`) |
+|---|---|---|
+| Empleados | Registrar, actualizar, eliminar, listar, listar por departamento, buscar por id y por nombre | Mi ficha, actualizar mis datos (nombre y correo) |
+| Departamentos | Crear, editar (nombre y gerente), eliminar, agregar y quitar empleados, listar empleados, ver cantidad | Mi departamento |
+| Proyectos | Crear, editar, eliminar, listar, buscar por id, asignar y quitar empleados, listar empleados | Mis proyectos (solo los asignados) |
+| Registros de tiempo | Registrar horas, editar, eliminar, listar (todos, por empleado, por proyecto) con totales, exportar informe a `.txt` | Registrar mis horas (solo en proyectos asignados), ver mis registros, exportar mi informe |
+| Usuarios | Registrar cuentas de empleado, cambiar mi contraseña, editar rol, eliminar, listar, buscar | Cambiar mi contraseña |
+| Indicadores (UF, UTM, dólar) | Consultar valor actualizado, ver historial guardado | Igual que el administrador |
+
+El empleado se identifica desde la sesión (`empleado_id`): nunca se le pide el ID de otra persona para acceder a sus datos.
+
+### Indicadores: API, guardado e historial
+
+1. **Consultar**: se elige un indicador admitido (UF, UTM o dólar observado) y el servicio consulta la API de la CMF (`api.cmfchile.cl`) por HTTPS. La CMF entrega el valor como texto en formato chileno ("39.485,65"), que se convierte a número antes de validarlo.
+2. **Transformar**: `DeserializadorIndicador.desde_api()` convierte la respuesta JSON en un objeto `Indicador`, que valida la fecha (AAAA-MM-DD), el valor (número positivo) y el código del indicador.
+3. **Guardar sin duplicar**: la clave de una observación es fuente + indicador + fecha del dato. Si ya existe, se actualizan el valor y la última verificación; si es de otro día, se agrega otra fila al historial.
+4. **Mostrar**: el resultado indica siempre su origen. Si la API responde, se muestra "Origen: API" y si se guardó. Si la API falla o responde algo inválido, se muestra el último dato guardado de ese indicador con "Origen: BD local", su fecha y su última verificación. Si no hay respaldo, se informa y no se inventa un dato.
+
+El historial lee solo la base de datos, sin llamar a la API: después de cerrar y abrir el programa, los datos consultados siguen ahí.
+
+**Salario en UF**: en "Mi ficha" (empleado) y en "Buscar empleado por id" (administrador) se muestra el salario también en UF. Como la UF cambia una vez al día, si la UF de hoy ya está guardada no se vuelve a llamar a la API; si no está, se consulta (con el mismo respaldo de la BD) y se avisa cuando se usa una UF de otro día.
 
 ## Estructura del proyecto
 
@@ -91,16 +120,22 @@ src/
 │   ├── departamento.py
 │   ├── proyecto.py
 │   ├── registroTiempo.py
-│   └── usuario.py
-├── servicios/           Reglas de negocio
-│   ├── autenticacion.py Registro, login y cambio de contraseña con bcrypt
+│   ├── usuario.py
+│   └── indicador.py     Valor en pesos de un indicador: UF, UTM o dólar (fecha, valor, unidad, fuente, verificación)
+├── servicios/           Reglas de negocio, coordinación y permisos
+│   ├── autenticacion.py Registro, login, cambio de contraseña (bcrypt) y cambio de rol
+│   ├── permisos.py      exigir_sesion y exigir_admin: comprobación antes de cada operación
+│   ├── mi_cuenta.py     Datos propios del empleado: ficha, proyectos, departamento, registros
+│   ├── gestion_empleados.py Consultas sobre otros empleados (solo administrador)
 │   ├── registros.py     Reglas de las horas: fecha, inicio del proyecto, máximo 24 h por día
-│   └── APIs.py          Consumo de una API por HTTPS con requests
+│   ├── api_cmf.py       Consulta HTTPS a la API de la CMF y extracción de fecha y valor
+│   ├── deserializador_indicador.py Convierte la respuesta de la API en un Indicador
+│   └── indicadores.py   Consulta, guardado, respaldo e historial de indicadores
 ├── persistencia/        Acceso a la base de datos
 │   ├── conexion.py      Conexión a SQLite o MySQL según el .env
 │   ├── errores.py       ErrorBaseDatos: traduce los errores técnicos a mensajes claros
 │   ├── crear_bd.py      Creación de las tablas
-│   ├── semilla_bd.py    Datos iniciales y cuenta admin
+│   ├── semilla_bd.py    Datos de prueba: departamentos, empleados, proyectos y cuentas
 │   ├── base_dao.py      Clase base con la lógica común de todos los DAO
 │   └── *_dao.py         Un DAO por clase del dominio
 └── menus/               Interacción con el usuario
@@ -123,7 +158,9 @@ El programa está separado en capas:
 - **Consultas parametrizadas**: los datos del usuario nunca se insertan en el texto SQL, lo que evita la inyección SQL.
 - **Contraseñas cifradas** con `bcrypt` (sal aleatoria incluida en el hash), con un máximo de 72 bytes por contraseña.
 - **Contraseña oculta** al escribirla en la terminal (`getpass`).
-- **Control de acceso por rol**: hay que iniciar sesión, y las acciones de administración quedan reservadas al rol `administrador`.
+- **Control de acceso por rol**: hay que iniciar sesión, y las acciones de administración quedan reservadas al rol `admin`. Ocultar una opción del menú no basta: cada función llama a `exigir_admin` o `exigir_sesion` (`servicios/permisos.py`) antes de usar la base de datos, así que no se puede ejecutar por otra ruta.
+- **Datos de la API validados**: solo se consultan indicadores de una lista fija (la entrada nunca se agrega libre a la URL), y la respuesta se valida antes de construir el `Indicador` y guardarlo.
+- **Clave de la API protegida**: `CMF_API_KEY` se lee del `.env` (no está en el código ni en git) y se envía como parámetro. Como los mensajes de error de `requests` incluyen la URL completa con la clave, el log registra solo el tipo de error y el código de respuesta, nunca la URL.
 - **Validación de entradas**: cada dato se vuelve a pedir hasta que sea válido. Textos con largo mínimo y máximo (según las columnas de la base), correo, teléfono de 8 o 9 dígitos, salario entre 100.000 y 50.000.000, fechas reales y horas entre 0 y 24.
 - **Reglas de negocio**: no se registran horas en fechas futuras ni antes del inicio del proyecto, un empleado no puede superar 24 horas en un mismo día, solo se registran horas en proyectos asignados y no se repiten nombres de departamento.
 - **Errores de base de datos**: `BaseDAO` los convierte en `ErrorBaseDatos` con un mensaje que distingue la causa (sin conexión, dato repetido o relacionado, dato demasiado grande). El detalle técnico queda en `ecotech.log`, no en pantalla, y el programa sigue funcionando.
@@ -132,7 +169,7 @@ El programa está separado en capas:
 
 ## Base de datos
 
-Tablas: `departamento`, `empleado`, `proyecto`, `empleado_proyecto` (relación muchos a muchos entre empleados y proyectos), `registroTiempo` y `usuario`.
+Tablas: `departamento`, `empleado`, `proyecto`, `empleado_proyecto` (relación muchos a muchos entre empleados y proyectos), `registroTiempo`, `usuario` (con `rol` limitado a `admin` o `empleado`) e `indicador_api` (historial de indicadores, con clave única `fuente + codigo + fecha`).
 
 ## Para trabajar en el proyecto
 
