@@ -1,15 +1,12 @@
 from dominio.registroTiempo import RegistroTiempo
-from persistencia.registroTiempo_dao import RegistroTiempoDAO
-from persistencia.empleado_dao import EmpleadoDAO
-from persistencia.proyecto_dao import ProyectoDAO
 from entradas import pedir_dato
 from menus.menuEmpleado import pedir_entero
 from persistencia.errores import registro as registro_errores
-from servicios import registros
+from servicios import gestion_empleados, gestion_proyectos, registros
 from servicios.mi_cuenta import mis_registros
 from servicios.permisos import es_administrador, exigir_admin, exigir_sesion
 
-# Las funciones de administración comprueban el permiso antes de usar el DAO,
+# Las funciones de administración comprueban el permiso antes de usar los servicios,
 # aunque el menú ya oculte la opción (el PermissionError lo muestra el menú principal).
 
 def pedir_empleado_segun_rol(usuario_actual):
@@ -18,7 +15,7 @@ def pedir_empleado_segun_rol(usuario_actual):
         idEmpleado = pedir_entero("\nIngrese el id del empleado: ")
     else:
         idEmpleado = usuario_actual["empleado_id"]
-    empleado = EmpleadoDAO.buscar_por_id(idEmpleado)
+    empleado = gestion_empleados.obtener(idEmpleado)
     if empleado is None:
         print("\nNo existe un empleado con ese id")
     return empleado
@@ -30,8 +27,8 @@ def pedir_horas(mensaje):
     return pedir_dato(mensaje, RegistroTiempo.validar_horas)
 
 def describir(registro):
-    empleado = EmpleadoDAO.buscar_por_id(registro.id_empleado)
-    proyecto = ProyectoDAO.buscar_por_id(registro.id_proyecto)
+    empleado = gestion_empleados.obtener(registro.id_empleado)
+    proyecto = gestion_proyectos.buscar_por_id(registro.id_proyecto)
     nombre_empleado = empleado.nombre if empleado else f"id {registro.id_empleado}"
     nombre_proyecto = proyecto.nombre if proyecto else f"id {registro.id_proyecto}"
     return (f"Id {registro.id} | {registro.mostrar_registro()} horas | "
@@ -53,7 +50,7 @@ def registrar_horas(usuario_actual):
         return
 
     idProyecto = pedir_entero("Ingrese el id del proyecto: ")
-    proyecto = ProyectoDAO.buscar_por_id(idProyecto)
+    proyecto = gestion_proyectos.buscar_por_id(idProyecto)
     if proyecto is None:
         print("\nNo existe un proyecto con ese id")
         return
@@ -78,7 +75,7 @@ def registrar_horas(usuario_actual):
 def editar_registro(usuario_actual):
     exigir_admin(usuario_actual)
     idRegistro = pedir_entero("Ingrese el id del registro que desea editar: ")
-    registro = RegistroTiempoDAO.buscar_por_id(idRegistro)
+    registro = registros.buscar_por_id(idRegistro)
     if registro is None:
         print("\nNo existe un registro con ese id")
         return
@@ -104,21 +101,21 @@ def editar_registro(usuario_actual):
 def eliminar_registro(usuario_actual):
     exigir_admin(usuario_actual)
     idRegistro = pedir_entero("Ingrese el id del registro que desea eliminar: ")
-    if RegistroTiempoDAO.eliminar(idRegistro):
+    if registros.eliminar(idRegistro):
         print("\nRegistro eliminado correctamente")
     else:
         print("\nNo existe un registro con ese id")
 
 def listar_registros(usuario_actual):
     exigir_admin(usuario_actual)
-    mostrar_registros(RegistroTiempoDAO.listar_todos())
+    mostrar_registros(registros.listar_todos())
 
 def listar_registros_empleado(usuario_actual):
     exigir_admin(usuario_actual)
     empleado = pedir_empleado_segun_rol(usuario_actual)
     if empleado is None:
         return
-    mostrar_registros(RegistroTiempoDAO.listar_por_empleado(empleado.id))
+    mostrar_registros(registros.listar_por_empleado(empleado.id))
 
 def ver_mis_registros(usuario_actual):
     try:
@@ -131,10 +128,10 @@ def ver_mis_registros(usuario_actual):
 def listar_registros_proyecto(usuario_actual):
     exigir_admin(usuario_actual)
     idProyecto = pedir_entero("Ingrese el id del proyecto: ")
-    if ProyectoDAO.buscar_por_id(idProyecto) is None:
+    if gestion_proyectos.buscar_por_id(idProyecto) is None:
         print("\nNo existe un proyecto con ese id")
         return
-    mostrar_registros(RegistroTiempoDAO.listar_por_proyecto(idProyecto))
+    mostrar_registros(registros.listar_por_proyecto(idProyecto))
 
 def exportar_informe_empleado(usuario_actual):
     exigir_sesion(usuario_actual)
@@ -142,8 +139,8 @@ def exportar_informe_empleado(usuario_actual):
     if empleado is None:
         return
 
-    registros = RegistroTiempoDAO.listar_por_empleado(empleado.id)
-    if not registros:
+    del_empleado = registros.listar_por_empleado(empleado.id)
+    if not del_empleado:
         print("\nEl empleado no tiene horas registradas")
         return
 
@@ -151,11 +148,11 @@ def exportar_informe_empleado(usuario_actual):
     try:
         # exportar_informe agrega al final: se vacía el archivo para no repetir un informe anterior.
         open(ruta, "w", encoding="utf-8").close()
-        for registro in registros:
+        for registro in del_empleado:
             registro.exportar_informe(ruta)
     except OSError:
         registro_errores.error("No se pudo escribir %s", ruta, exc_info=True)
         print(f"\nNo fue posible escribir el informe en {ruta}: revise que el archivo no esté abierto "
               "y que tenga permisos en la carpeta.")
         return
-    print(f"\nInforme de {empleado.nombre} exportado en {ruta} ({len(registros)} registros)")
+    print(f"\nInforme de {empleado.nombre} exportado en {ruta} ({len(del_empleado)} registros)")

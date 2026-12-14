@@ -52,3 +52,23 @@ def registrar(registro: RegistroTiempo):
 def actualizar(registro: RegistroTiempo):
     validar_registro(registro)
     return RegistroTiempoDAO.actualizar(registro)
+
+
+def buscar_por_id(id_registro):
+    return RegistroTiempoDAO.buscar_por_id(id_registro)
+
+
+def eliminar(id_registro):
+    return RegistroTiempoDAO.eliminar(id_registro)
+
+
+def listar_todos():
+    return RegistroTiempoDAO.listar_todos()
+
+
+def listar_por_empleado(id_empleado):
+    return RegistroTiempoDAO.listar_por_empleado(id_empleado)
+
+
+def listar_por_proyecto(id_proyecto):
+    return RegistroTiempoDAO.listar_por_proyecto(id_proyecto)

@@ -1,12 +1,7 @@
 from datetime import date
 from entradas import pedir_dato
-from persistencia.empleado_dao import EmpleadoDAO
-from persistencia.departamento_dao import DepartamentoDAO
-from persistencia.proyecto_dao import ProyectoDAO
-from persistencia.registroTiempo_dao import RegistroTiempoDAO
-from persistencia.usuario_dao import UsuarioDAO
 from dominio.empleado import Empleado
-from servicios import gestion_empleados
+from servicios import gestion_departamentos, gestion_empleados
 from servicios.mi_cuenta import mi_ficha, actualizar_mis_datos
 from servicios.permisos import exigir_admin
 from servicios.indicadores import salario_en_uf
@@ -37,7 +32,7 @@ def pedir_entero(mensaje, minimo=1):
 def pedir_correo(mensaje, id_actual=None):
     while True:
         correo = pedir_dato(mensaje, Empleado.validar_correo)
-        existente = EmpleadoDAO.buscar_por_correo(correo)
+        existente = gestion_empleados.buscar_por_correo(correo)
         if existente is not None and existente.id != id_actual:
             print(f"El correo ya está registrado para {existente.nombre} (ID {existente.id}), ingrese otro.")
             continue
@@ -52,17 +47,14 @@ def pedir_departamento(mensaje):
         if id_departamento is None:
             print("El id del departamento debe ser un número entero positivo, intente de nuevo.")
             continue
-        if DepartamentoDAO.buscar_por_id(id_departamento) is None:
+        if gestion_departamentos.buscar_por_id(id_departamento) is None:
             print("No existe un departamento con ese id, intente de nuevo.")
             continue
         return id_departamento
 
-def quitar_gerencias(id_empleado, excepto=None):
-    for departamento in DepartamentoDAO.listar_todos():
-        if departamento.id_gerente == id_empleado and departamento.id != excepto:
-            departamento.id_gerente = None
-            DepartamentoDAO.actualizar(departamento)
-            print(f"El departamento '{departamento.nombre}' quedó sin gerente")
+def avisar_sin_gerente(departamentos):
+    for departamento in departamentos:
+        print(f"El departamento '{departamento.nombre}' quedó sin gerente")
 
 def ingresar_datos(id_actual=None):
     nombre = pedir_dato("\nNombre: ", Empleado.validar_nombre)
@@ -79,7 +71,7 @@ def registrar_empleado(usuario_actual):
     nombre, direccion, telefono, correo, salario, inicioContrato, id_departamento = ingresar_datos()
 
     empleado = Empleado(nombre, direccion, telefono, correo, salario, inicioContrato, id_departamento)
-    if EmpleadoDAO.insertar(empleado) is not None:
+    if gestion_empleados.registrar(empleado) is not None:
         print(empleado.mostrar_datos())
         print("\nEmpleado registrado correctamente.")
     else:
@@ -88,7 +80,7 @@ def registrar_empleado(usuario_actual):
 def actualizar_empleado(usuario_actual):
     exigir_admin(usuario_actual)
     idEmpleado = pedir_entero("Ingrese el id del empleado que desea actualizar: ")
-    actual = EmpleadoDAO.buscar_por_id(idEmpleado)
+    actual = gestion_empleados.obtener(idEmpleado)
     if actual is None:
         print("\nNo existe un empleado con ese id")
         return
@@ -99,8 +91,9 @@ def actualizar_empleado(usuario_actual):
 
     empleado = Empleado(nombre, direccion, telefono, correo, salario, inicioContrato, id_departamento, idEmpleado)
 
-    if EmpleadoDAO.actualizar(empleado):
-        quitar_gerencias(empleado.id, excepto=id_departamento)
+    actualizado, sin_gerente = gestion_empleados.actualizar(empleado)
+    if actualizado:
+        avisar_sin_gerente(sin_gerente)
         print(empleado.mostrar_datos())
         print("\nEmpleado actualizado correctamente")
     else:
@@ -109,29 +102,24 @@ def actualizar_empleado(usuario_actual):
 def eliminar_empleado(usuario_actual):
     exigir_admin(usuario_actual)
     idEmpleado = pedir_entero("Ingrese el id del empleado que desea eliminar: ")
-    empleado = EmpleadoDAO.buscar_por_id(idEmpleado)
+    empleado = gestion_empleados.obtener(idEmpleado)
     if empleado is None:
         print("\nNo existe un empleado con ese id")
         return
-    if empleado.id == usuario_actual["empleado_id"]:
-        print("\nNo puede eliminar el empleado de la cuenta con la que inició sesión")
+
+    try:
+        resultado = gestion_empleados.eliminar(usuario_actual, empleado)
+    except ValueError as error:
+        print(f"\n{error}")
         return
 
-    if RegistroTiempoDAO.listar_por_empleado(empleado.id):
-        print("\nNo se puede eliminar un empleado que tiene horas registradas")
-        return
-
-    for proyecto in ProyectoDAO.listar_por_empleado(empleado.id):
-        ProyectoDAO.quitar_empleado(proyecto.id, empleado.id)
+    for proyecto in resultado["proyectos"]:
         print(f"Quitado del proyecto '{proyecto.nombre}'")
+    avisar_sin_gerente(resultado["sin_gerente"])
+    if resultado["cuenta_eliminada"] is not None:
+        print(f"Se eliminó la cuenta '{resultado['cuenta_eliminada'].nombre_usuario}' del empleado")
 
-    quitar_gerencias(empleado.id)
-
-    usuario = UsuarioDAO.buscar_por_empleado(empleado.id)
-    if usuario is not None and UsuarioDAO.eliminar(usuario.id):
-        print(f"Se eliminó la cuenta '{usuario.nombre_usuario}' del empleado")
-
-    if EmpleadoDAO.eliminar(idEmpleado):
+    if resultado["eliminado"]:
         print("\nEmpleado eliminado correctamente")
     else:
         print("\nNo fue posible eliminar al empleado")

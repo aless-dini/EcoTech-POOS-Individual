@@ -126,7 +126,10 @@ src/
 │   ├── autenticacion.py Registro, login, cambio de contraseña (bcrypt) y cambio de rol
 │   ├── permisos.py      exigir_sesion y exigir_admin: comprobación antes de cada operación
 │   ├── mi_cuenta.py     Datos propios del empleado: ficha, proyectos, departamento, registros
-│   ├── gestion_empleados.py Consultas sobre otros empleados (solo administrador)
+│   ├── gestion_empleados.py Empleados: consultas, alta, edición y baja (con sus proyectos, gerencias y cuenta)
+│   ├── gestion_departamentos.py Departamentos: nombre único, gerentes, sin borrar si tienen empleados
+│   ├── gestion_proyectos.py Proyectos: asignaciones, resumen de horas, sin borrar si tienen horas
+│   ├── gestion_usuarios.py Consulta y baja de cuentas (no la propia)
 │   ├── registros.py     Reglas de las horas: fecha, inicio del proyecto, máximo 24 h por día
 │   ├── api_cmf.py       Consulta HTTPS a la API de la CMF y extracción de fecha y valor
 │   ├── deserializador_indicador.py Convierte la respuesta de la API en un Indicador
@@ -148,7 +151,7 @@ docs/
 
 El programa está separado en capas:
 
-- **Menús** (presentación): piden los datos y muestran resultados y mensajes. No contienen reglas.
+- **Menús** (presentación): piden los datos y muestran resultados y mensajes. No contienen reglas ni usan los DAO: siempre pasan por un servicio.
 - **Dominio**: cada clase protege sus atributos con `@property`; un objeto con datos inválidos no se puede crear ni modificar.
 - **Servicios**: reglas que involucran varias entidades (por ejemplo, que un empleado no supere 24 horas en un día).
 - **Persistencia**: guarda en la base de datos y convierte los errores técnicos en `ErrorBaseDatos`, que los menús muestran con un mensaje claro.

@@ -1,30 +1,24 @@
 from dominio.departamento import Departamento
-from persistencia.departamento_dao import DepartamentoDAO
-from persistencia.empleado_dao import EmpleadoDAO
 from entradas import pedir_dato, pedir_opcional
-from servicios import gestion_empleados
+from servicios import gestion_departamentos, gestion_empleados
 from servicios.mi_cuenta import mi_departamento
 from servicios.permisos import exigir_admin
 from menus.menuEmpleado import (
-    pedir_entero, mostrar_lista, a_entero_positivo, quitar_gerencias,
+    pedir_entero, mostrar_lista, a_entero_positivo, avisar_sin_gerente,
 )
 
-# Las funciones de administración comprueban el permiso antes de usar el DAO,
+# Las funciones de administración comprueban el permiso antes de usar los servicios,
 # aunque el menú ya oculte la opción (el PermissionError lo muestra el menú principal).
 
 def pedir_departamento_existente(mensaje):
     idDepartamento = pedir_entero(mensaje)
-    departamento = DepartamentoDAO.buscar_por_id(idDepartamento)
+    departamento = gestion_departamentos.buscar_por_id(idDepartamento)
     if departamento is None:
         print("\nNo existe un departamento con ese id")
     return departamento
 
 def validar_nombre_libre(nombre, id_actual=None):
-    nombre = Departamento.validar_nombre(nombre)
-    existente = DepartamentoDAO.buscar_por_nombre(nombre)
-    if existente is not None and existente.id != id_actual:
-        raise ValueError(f"Ya existe el departamento '{nombre}'.")
-    return nombre
+    return gestion_departamentos.validar_nombre_libre(nombre, id_actual)
 
 def pedir_gerente(mensaje):
     while True:
@@ -35,7 +29,7 @@ def pedir_gerente(mensaje):
         if id_gerente is None:
             print("El id del gerente debe ser un número entero positivo, intente de nuevo.")
             continue
-        if EmpleadoDAO.buscar_por_id(id_gerente) is None:
+        if gestion_empleados.obtener(id_gerente) is None:
             print("No existe un empleado con ese id, intente de nuevo.")
             continue
         return id_gerente
@@ -46,7 +40,7 @@ def crear_departamento(usuario_actual):
     id_gerente = pedir_gerente("Id del empleado gerente (Enter para dejarlo sin gerente): ")
 
     departamento = Departamento(nombre, id_gerente)
-    if DepartamentoDAO.insertar(departamento) is not None:
+    if gestion_departamentos.crear(departamento) is not None:
         print(f"\nDepartamento '{departamento.nombre}' creado correctamente con id {departamento.id}")
     else:
         print("\nNo fue posible crear el departamento")
@@ -57,11 +51,13 @@ def eliminar_departamento(usuario_actual):
     if departamento is None:
         return
 
-    if EmpleadoDAO.listar_por_departamento(departamento.id):
-        print("\nNo se puede eliminar un departamento que tiene empleados, primero quítelos del departamento")
+    try:
+        eliminado = gestion_departamentos.eliminar(departamento)
+    except ValueError as error:
+        print(f"\n{error}")
         return
 
-    if DepartamentoDAO.eliminar(departamento.id):
+    if eliminado:
         print("\nDepartamento eliminado correctamente")
     else:
         print("\nNo fue posible eliminar el departamento")
@@ -73,17 +69,19 @@ def agregar_empleado_departamento(usuario_actual):
         return
 
     idEmpleado = pedir_entero("Ingrese el id del empleado que desea agregar: ")
-    empleado = EmpleadoDAO.buscar_por_id(idEmpleado)
+    empleado = gestion_empleados.obtener(idEmpleado)
     if empleado is None:
         print("\nNo existe un empleado con ese id")
         return
-    if empleado.id_departamento == departamento.id:
-        print("\nEl empleado ya pertenece a este departamento")
-        return
 
-    if EmpleadoDAO.asignar_departamento(empleado.id, departamento.id):
+    try:
+        agregado, sin_gerente = gestion_departamentos.agregar_empleado(empleado, departamento)
+    except ValueError as error:
+        print(f"\n{error}")
+        return
+    if agregado:
         print(f"\nEmpleado {empleado.nombre} agregado al departamento '{departamento.nombre}'")
-        quitar_gerencias(empleado.id, excepto=departamento.id)
+        avisar_sin_gerente(sin_gerente)
     else:
         print("\nNo fue posible agregar el empleado al departamento")
 
@@ -94,19 +92,19 @@ def quitar_empleado_departamento(usuario_actual):
         return
 
     idEmpleado = pedir_entero("Ingrese el id del empleado que desea quitar: ")
-    empleado = EmpleadoDAO.buscar_por_id(idEmpleado)
+    empleado = gestion_empleados.obtener(idEmpleado)
     if empleado is None:
         print("\nNo existe un empleado con ese id")
         return
-    if empleado.id_departamento != departamento.id:
-        print("\nEl empleado no pertenece a este departamento")
-        return
 
-    if EmpleadoDAO.asignar_departamento(empleado.id, None):
+    try:
+        quitado, quedo_sin_gerente = gestion_departamentos.quitar_empleado(empleado, departamento)
+    except ValueError as error:
+        print(f"\n{error}")
+        return
+    if quitado:
         print(f"\nEmpleado {empleado.nombre} quitado del departamento '{departamento.nombre}'")
-        if departamento.id_gerente == empleado.id:
-            departamento.id_gerente = None
-            DepartamentoDAO.actualizar(departamento)
+        if quedo_sin_gerente:
             print("El departamento quedó sin gerente")
     else:
         print("\nNo fue posible quitar el empleado del departamento")
@@ -125,7 +123,7 @@ def ver_cantidad_empleados(usuario_actual):
     if departamento is None:
         return
 
-    for empleado in EmpleadoDAO.listar_por_departamento(departamento.id):
+    for empleado in gestion_departamentos.empleados_de(departamento.id):
         departamento.agregar_empleado(empleado)
     print(f"\nEl departamento '{departamento.nombre}' tiene {departamento.cantidad_empleados()} empleado(s)")
 
@@ -145,7 +143,7 @@ def editar_departamento(usuario_actual):
     if departamento.id_gerente is None:
         gerente = "Sin gerente"
     else:
-        empleado = EmpleadoDAO.buscar_por_id(departamento.id_gerente)
+        empleado = gestion_empleados.obtener(departamento.id_gerente)
         gerente = f"{empleado.nombre} (id {empleado.id})" if empleado else departamento.id_gerente
 
     print("\nDatos actuales:")
@@ -167,7 +165,7 @@ def editar_departamento(usuario_actual):
         if id_gerente is None:
             print("El id del gerente debe ser un número entero positivo, intente de nuevo.")
             continue
-        empleado = EmpleadoDAO.buscar_por_id(id_gerente)
+        empleado = gestion_empleados.obtener(id_gerente)
         if empleado is None:
             print("No existe un empleado con ese id, intente de nuevo.")
             continue
@@ -177,7 +175,7 @@ def editar_departamento(usuario_actual):
         departamento.id_gerente = empleado.id
         break
 
-    if DepartamentoDAO.actualizar(departamento):
+    if gestion_departamentos.actualizar(departamento):
         print("\nDepartamento actualizado correctamente")
     else:
         print("\nNo fue posible actualizar el departamento")

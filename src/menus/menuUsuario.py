@@ -2,10 +2,10 @@ import sys
 from getpass import getpass
 from dominio.usuario import Usuario
 from entradas import pedir_dato, pedir_opcional
-from persistencia.usuario_dao import UsuarioDAO
 from servicios.autenticacion import (
     registrar_cuenta_habitual, autenticar, cambiar_clave, cambiar_rol, tiene_clave,
 )
+from servicios import gestion_usuarios
 from servicios.permisos import exigir_admin
 from menus.menuEmpleado import a_entero_positivo
 
@@ -86,7 +86,7 @@ def cambiar_contraseña(usuario_actual):
         print("\nNo fue posible cambiar la contraseña")
 
 def pedir_usuario_por_id(mensaje):
-    usuario = UsuarioDAO.buscar_por_id(pedir_dato(mensaje, validar_id))
+    usuario = gestion_usuarios.buscar_por_id(pedir_dato(mensaje, validar_id))
     if usuario is None:
         print("\nNo existe un usuario con ese id")
     return usuario
@@ -118,22 +118,24 @@ def eliminar_usuario(usuario_actual):
     usuario = pedir_usuario_por_id("\nId del usuario que desea eliminar: ")
     if usuario is None:
         return
-    if usuario.id == usuario_actual["id"]:
-        print("\nNo puede eliminar la cuenta con la que inició sesión")
+    try:
+        gestion_usuarios.validar_eliminacion(usuario_actual, usuario)
+    except ValueError as error:
+        print(f"\n{error}")
         return
 
     if input(f"¿Seguro que desea eliminar a '{usuario.nombre_usuario}'? (s/n): ").strip().lower() != "s":
         print("\nNo se eliminó el usuario")
         return
 
-    if UsuarioDAO.eliminar(usuario.id):
+    if gestion_usuarios.eliminar(usuario):
         print("\nUsuario eliminado correctamente")
     else:
         print("\nNo fue posible eliminar el usuario")
 
 def listar_usuarios(usuario_actual):
     exigir_admin(usuario_actual)
-    usuarios = UsuarioDAO.listar_todos()
+    usuarios = gestion_usuarios.listar_todos()
     if not usuarios:
         print("\nNo hay usuarios registrados.")
         return
